@@ -42,9 +42,13 @@ import type {
   BottomTabNavigationOptions,
 } from '../types';
 import { BottomTabAnimationContext } from '../utils/BottomTabAnimationContext';
+import { BottomTabBarHeightCallbackContext } from '../utils/BottomTabBarHeightCallbackContext';
 import { BottomTabBarHeightContext } from '../utils/BottomTabBarHeightContext';
+import { AnimatedBottomTabBarHeightContext } from '../utils/useAnimatedBottomTabBarHeight';
 import { useTabBarPosition } from '../utils/useTabBarPosition';
+import { getTabBarHeight } from './BottomTabBar';
 import { Deferred } from './Deferred';
+import { NativeTabBarHeightMeasurer } from './NativeTabBarHeightMeasurer';
 import { ScreenContent } from './ScreenContent';
 
 type Props = BottomTabNavigationConfig & {
@@ -140,6 +144,33 @@ export function BottomTabViewNative({
   if (!loaded.includes(focusedRouteKey)) {
     setLoaded([...loaded, focusedRouteKey]);
   }
+
+  const hasCustomTabBar = tabBar != null;
+
+  // Mirrors the custom implementation: height of a custom tab bar rendered in JS
+  const [customTabBarHeight, setCustomTabBarHeight] = React.useState(() =>
+    hasCustomTabBar
+      ? getTabBarHeight({
+          state,
+          descriptors,
+          dimensions: SafeAreaProviderCompat.initialMetrics.frame,
+          insets: SafeAreaProviderCompat.initialMetrics.insets,
+          style: descriptors[focusedRouteKey]?.options.tabBarStyle,
+        })
+      : 0
+  );
+
+  // Height of the native tab bar measured from the focused screen's insets
+  const [nativeTabBarHeight, setNativeTabBarHeight] = React.useState(0);
+
+  const onNativeTabBarHeightChange = React.useCallback((height: number) => {
+    setNativeTabBarHeight((previous) =>
+      // Skip updates within the measurement rounding tolerance
+      Math.abs(previous - height) < 1 ? previous : height
+    );
+  }, []);
+
+  const [animatedTabBarHeight] = React.useState(() => new Animated.Value(0));
 
   const [nativeState, dispatch] = React.useReducer(reducer, {
     lastTransition: null,
@@ -402,14 +433,30 @@ export function BottomTabViewNative({
 
   const tabBarPosition = useTabBarPosition(currentOptions);
 
-  const hasCustomTabBar = tabBar != null;
-  const tabBarElement = tabBar
-    ? tabBar({
+  const tabBarHeight = hasCustomTabBar
+    ? tabBarPosition === 'bottom'
+      ? customTabBarHeight
+      : 0
+    : shouldHideTabBar
+      ? 0
+      : nativeTabBarHeight;
+
+  React.useEffect(() => {
+    animatedTabBarHeight.setValue(tabBarHeight);
+  }, [animatedTabBarHeight, tabBarHeight]);
+
+  const tabBarElement = tabBar ? (
+    <BottomTabBarHeightCallbackContext.Provider
+      key="tabbar"
+      value={setCustomTabBarHeight}
+    >
+      {tabBar({
         state,
         descriptors,
         navigation,
-      })
-    : null;
+      })}
+    </BottomTabBarHeightCallbackContext.Provider>
+  ) : null;
 
   const tabBarControllerMode =
     currentOptions.tabBarControllerMode === 'auto'
@@ -671,15 +718,26 @@ export function BottomTabViewNative({
                     style={sceneStyle}
                   >
                     <AnimatedScreenContent isFocused={isFocused}>
-                      <BottomTabBarHeightContext.Provider value={0}>
-                        <NavigationMetaContext.Provider value={meta}>
-                          {render()}
-                        </NavigationMetaContext.Provider>
-                      </BottomTabBarHeightContext.Provider>
+                      <AnimatedBottomTabBarHeightContext.Provider
+                        value={animatedTabBarHeight}
+                      >
+                        <BottomTabBarHeightContext.Provider
+                          value={tabBarHeight}
+                        >
+                          <NavigationMetaContext.Provider value={meta}>
+                            {render()}
+                          </NavigationMetaContext.Provider>
+                        </BottomTabBarHeightContext.Provider>
+                      </AnimatedBottomTabBarHeightContext.Provider>
                     </AnimatedScreenContent>
                   </ScreenContent>
                 </ActivityView>
               </Deferred>
+              {isFocused && !hasCustomTabBar ? (
+                <NativeTabBarHeightMeasurer
+                  onHeightChange={onNativeTabBarHeightChange}
+                />
+              ) : null}
             </Tabs.Screen>
           );
         })}

@@ -33,6 +33,7 @@ import type {
 import { BottomTabAnimationContext } from '../utils/BottomTabAnimationContext';
 import { BottomTabBarHeightCallbackContext } from '../utils/BottomTabBarHeightCallbackContext';
 import { BottomTabBarHeightContext } from '../utils/BottomTabBarHeightContext';
+import { AnimatedBottomTabBarHeightContext } from '../utils/useAnimatedBottomTabBarHeight';
 import { useAnimatedHashMap } from '../utils/useAnimatedHashMap';
 import { useTabBarPosition } from '../utils/useTabBarPosition';
 import { BottomTabBar, getTabBarHeight } from './BottomTabBar';
@@ -261,6 +262,16 @@ export function BottomTabViewCustom({
 
   const tabBarPosition = useTabBarPosition(focusedOptions ?? {});
 
+  const providedTabBarHeight = tabBarPosition === 'bottom' ? tabBarHeight : 0;
+
+  const [animatedTabBarHeight] = React.useState(
+    () => new Animated.Value(providedTabBarHeight)
+  );
+
+  React.useEffect(() => {
+    animatedTabBarHeight.setValue(providedTabBarHeight);
+  }, [animatedTabBarHeight, providedTabBarHeight]);
+
   return (
     <SafeAreaProviderCompat
       style={{
@@ -320,11 +331,15 @@ export function BottomTabViewCustom({
                 navigation={navigation}
                 options={options}
               >
-                <BottomTabBarHeightContext.Provider
-                  value={tabBarPosition === 'bottom' ? tabBarHeight : 0}
+                <AnimatedBottomTabBarHeightContext.Provider
+                  value={animatedTabBarHeight}
                 >
-                  {render()}
-                </BottomTabBarHeightContext.Provider>
+                  <BottomTabBarHeightContext.Provider
+                    value={providedTabBarHeight}
+                  >
+                    {render()}
+                  </BottomTabBarHeightContext.Provider>
+                </AnimatedBottomTabBarHeightContext.Provider>
               </ScreenContent>
             </AnimatedScreenContent>
           );
